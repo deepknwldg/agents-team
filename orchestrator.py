@@ -1,67 +1,102 @@
 from pathlib import Path
+
 from agents import analyst, developer, reviewer, tester
+
 from state import TaskState
 from tools import run_tests
 
 
 class Orchestrator:
-    def run(self, task: str):
+
+    def run(self, task: str) -> TaskState:
+
         state = TaskState(task=task)
 
         workspace = Path("workspace")
         workspace.mkdir(exist_ok=True)
 
-        state.requirements = analyst.run(task)
+        # 1. Аналитика
 
-        (workspace / "requirements.txt").write_text(
-            state.requirements, encoding="utf-8"
+        state.analysis = analyst.run(task)
+
+        requirements = state.analysis.model_dump_json(indent=2)
+
+        (workspace / "requirements.json").write_text(requirements, encoding="utf-8")
+
+        # 2. Независимая генерация тестов
+
+        state.testing = tester.run(requirements)
+
+        (workspace / "test_solution.py").write_text(
+            state.testing.code, encoding="utf-8"
         )
 
+        # 3. Цикл разработки
+
         for iteration in range(1, 6):
+
             state.iteration = iteration
 
-            print(f"\n=== Iteration {iteration} ===")
-            state.code = developer.run(f"""
+            print(f"\n--- Iteration {iteration} ---")
+
+            previous_code = state.development.code if state.development else ""
+
+            review_feedback = state.review.model_dump_json() if state.review else ""
+
+            state.development = developer.run(f"""
+                Исходная задача:
+                {state.task}
+
                 Требования:
-                {state.requirements}
+                {requirements}
 
                 Предыдущий код:
-                {state.code}
+                {previous_code}
 
-                Замечания:
-                {state.review}  
+                Замечания ревьюера:
+                {review_feedback}
 
-                Результаты тестов:
+                Ошибки тестирования:
                 {state.test_result}
             """)
 
+            # 4. Ревью
+
             state.review = reviewer.run(f"""
                 Требования:
-                {state.requirements}
+                {requirements}
 
-                Код:
-                {state.code}
+                Реализация:
+                {state.development.code}
             """)
 
-            print(state.review)
+            if not state.review.approved:
 
-            if state.review.strip() != "APPROVED":
+                for issue in state.review.issues:
+                    print(f"[{issue.severity}] " f"{issue.description}")
+
                 continue
 
-            if not state.tests:
-                state.tests = tester.run(state.requirements)
+            # 5. Сохранение реализации
 
-            (workspace / "solution.py").write_text(state.code, encoding="utf-8")
+            (workspace / "solution.py").write_text(
+                state.development.code, encoding="utf-8"
+            )
 
-            (workspace / "test_solution.py").write_text(state.tests, encoding="utf-8")
+            # 6. Запуск тестов
 
             success, state.test_result = run_tests()
+
             print(state.test_result)
+
             if success:
+
                 state.completed = True
+
+                print("SUCCESS: Задача выполнена")
+
                 return state
 
-            print("Тесты не пройдены. Исправляем код.")
+        print("FAILED: Превышен лимит итераций")
 
-        print("Превышен лимит итераций.")
         return state

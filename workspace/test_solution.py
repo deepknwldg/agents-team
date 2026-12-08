@@ -1,28 +1,36 @@
+```python
 import pytest
-from solution import calculate_discounted_price
+from solution import calculate_delivery_cost
 
-def test_no_discount_below_5000():
-    assert calculate_discounted_price(4999.99) == 4999.99
-    assert calculate_discounted_price(0) == 0
+def test_delivery_cost_zero_weight():
+    assert calculate_delivery_cost(0, 5000) == 200
 
-def test_no_discount_at_5000():
-    assert calculate_discounted_price(5000) == 5000
+def test_delivery_cost_one_kg():
+    assert calculate_delivery_cost(1, 5000) == 200
 
-def test_no_discount_at_9999():
-    assert calculate_discounted_price(9999) == 9999
+def test_delivery_cost_five_kg():
+    assert calculate_delivery_cost(5, 5000) == 350
 
-def test_10_percent_discount_at_10000():
-    assert calculate_discounted_price(10000) == 9000
+def test_delivery_cost_five_point_five_kg():
+    assert calculate_delivery_cost(5.5, 5000) == 375
 
-def test_10_percent_discount_above_10000():
-    assert calculate_discounted_price(10001) == 9000.9
+def test_delivery_cost_six_kg():
+    assert calculate_delivery_cost(6, 5000) == 400
 
-def test_negative_order_amount():
+def test_delivery_cost_order_cost_9999():
+    assert calculate_delivery_cost(10, 9999) == 350
+
+def test_delivery_cost_order_cost_10000():
+    assert calculate_delivery_cost(10, 10000) == 0
+
+def test_delivery_cost_order_cost_10001():
+    assert calculate_delivery_cost(10, 10001) == 0
+
+def test_delivery_cost_negative_weight():
     with pytest.raises(ValueError):
-        calculate_discounted_price(-1)
-    with pytest.raises(ValueError):
-        calculate_discounted_price(-1000)
+        calculate_delivery_cost(-1, 5000)
 
-def test_discounted_price_precision():
-    assert calculate_discounted_price(10000.5) == 9000.45
-    assert calculate_discounted_price(5000.5) == 4750.425
+def test_delivery_cost_negative_order_cost():
+    with pytest.raises(ValueError):
+        calculate_delivery_cost(1, -5000)
+```
