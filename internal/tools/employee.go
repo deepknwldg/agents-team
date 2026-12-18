@@ -45,8 +45,7 @@ func NewGetEmployeeTool() Tool {
 			Type: "function",
 			Function: llm.FunctionDefinition{
 				Name: "get_employee",
-				Description: "Получить информацию " +
-					"о сотруднике по его ID",
+				Description: "Получить информацию о сотруднике по его ID",
 				Parameters: json.RawMessage(`{
 					"type": "object",
 					"properties": {

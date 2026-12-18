@@ -7,8 +7,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"log"
+	"regexp"
+	"strings"
 )
+
+var textToolCallBlock = regexp.MustCompile(`(?s)<function-call>\s*(.*?)\s*</function-call>`)
+
+type textToolCall struct {
+	Name      string          `json:"name"`
+	Arguments json.RawMessage `json:"arguments"`
+}
 
 type Harness struct {
 	client   llm.Client
@@ -59,6 +69,9 @@ func (h *Harness) Run(
 
 		if len(definitions) > 0 {
 			request.ToolChoice = "auto"
+			if step == 0 {
+				request.ToolChoice = "required"
+			}
 		}
 
 		choice, err := h.client.Chat(ctx, request)
@@ -71,6 +84,14 @@ func (h *Harness) Run(
 		}
 
 		response := choice.Message
+		if len(response.ToolCalls) == 0 {
+			response.ToolCalls = parseTextToolCalls(response.Content)
+			if len(response.ToolCalls) > 0 {
+				response.Content = ""
+			} else if step == 0 && len(definitions) > 0 {
+				return "", fmt.Errorf("model did not return a usable tool call; response: %s", response.Content)
+			}
+		}
 
 		messages = append(messages, response)
 
@@ -84,8 +105,7 @@ func (h *Harness) Run(
 
 		for _, call := range response.ToolCalls {
 			log.Printf(
-				"[%s] Tool: %s, Args: %s",
-				a.Name,
+				"Tool: %s\nArgs: %s",
 				call.Function.Name,
 				call.Function.Arguments,
 			)
@@ -108,8 +128,7 @@ func (h *Harness) Run(
 				return "", err
 			}
 
-			log.Printf("[%s] Tool result: %s",
-				a.Name,
+			log.Printf("Result: %s",
 				data,
 			)
 
@@ -122,4 +141,39 @@ func (h *Harness) Run(
 	}
 
 	return "", fmt.Errorf("agent %s exceeded maximum steps", a.Name)
+}
+
+func parseTextToolCalls(content string) []llm.ToolCall {
+	content = html.UnescapeString(content)
+	var calls []textToolCall
+	for _, match := range textToolCallBlock.FindAllStringSubmatch(content, -1) {
+		var call textToolCall
+		if err := json.Unmarshal([]byte(match[1]), &call); err == nil && call.Name != "" && len(call.Arguments) > 0 {
+			calls = append(calls, call)
+		}
+	}
+
+	if len(calls) == 0 {
+		start := strings.Index(content, "[")
+		end := strings.LastIndex(content, "]")
+		if start >= 0 && end > start {
+			_ = json.Unmarshal([]byte(content[start:end+1]), &calls)
+		}
+	}
+
+	result := make([]llm.ToolCall, 0, len(calls))
+	for i, call := range calls {
+		if call.Name == "" || len(call.Arguments) == 0 || !json.Valid(call.Arguments) {
+			continue
+		}
+		result = append(result, llm.ToolCall{
+			ID:   fmt.Sprintf("text-call-%d", i+1),
+			Type: "function",
+			Function: llm.FunctionCall{
+				Name:      call.Name,
+				Arguments: string(call.Arguments),
+			},
+		})
+	}
+	return result
 }
